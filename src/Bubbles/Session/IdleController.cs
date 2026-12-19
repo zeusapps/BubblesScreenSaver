@@ -33,6 +33,11 @@ public sealed class IdleController : IDisposable
     private int _ticks;
     private string? _heldOffBy;
 
+    // The last input as it stood when the overlay left Active. Anything after it is somebody
+    // coming back, and is the only thing that may end a stage once it has been reached.
+    private uint? _stageBaseline;
+    private bool _latched;
+
     public Stage Current { get; private set; } = Stage.Active;
 
     /// <summary>A hold-off the application imposes on itself, merged with whatever
@@ -117,7 +122,16 @@ public sealed class IdleController : IDisposable
                             || (_settings.BlackoutSeconds > 0 && idle >= _settings.BlackoutSeconds);
         var wantsBubbles = _forceBubbles || idle >= _settings.IdleSeconds;
 
-        var next = Resolve(wantsBubbles, wantsBlackout, held);
+        var resolved = Resolve(wantsBubbles, wantsBlackout, held);
+
+        // A hold-off stops a stage from starting; only input ends one that was reached.
+        var inputSinceEntered = _stageBaseline is { } since && NativeInput.LastInputTick() != since;
+        var next = Latch(resolved, Current, inputSinceEntered, SessionState.Locked);
+
+        var latched = next != resolved;
+        if (latched && !_latched)
+            Diagnostics.Log($"keeping {Current}: {held.Reason ?? "the idle time fell back"} began without input");
+        _latched = latched;
 
         if (++_ticks % 25 == 0 || next != Current)
         {
@@ -146,9 +160,30 @@ public sealed class IdleController : IDisposable
         : wantsBubbles && !held.Artifacts ? Stage.Bubbles
         : Stage.Active;
 
+    /// <summary>A stage already reached is kept until somebody touches the machine.
+    ///
+    /// A hold-off means "somebody is here", and that is a reason not to *start* a stage. It is
+    /// not a reason to end one. A reason that begins after ten minutes without input -- a
+    /// notification chime, a scheduled sound -- is evidence that nobody is watching, and taking
+    /// the screen back to the desktop for it lit an unwatched panel. With LockAfterBlackout on,
+    /// it went on to lock the session, and a lit lock screen stayed lit until morning.
+    ///
+    /// A floor, not a freeze: a further stage is still taken when Resolve asks for one, so a
+    /// latched Bubbles reaches Blackout once the reason allows it. The one exit that needs no
+    /// input is the session lock, because nothing drawn here can be seen on the secure desktop,
+    /// and a blackout left in force would keep monitors dimmed behind the sign-in screen.</summary>
+    internal static Stage Latch(Stage resolved, Stage current, bool inputSinceEntered, bool locked) =>
+        resolved < current && !inputSinceEntered && !locked ? current : resolved;
+
     private void Enter(Stage stage)
     {
         Diagnostics.Log($"ENTER {Current} -> {stage}");
+
+        // Taken on leaving Active and kept through Bubbles -> Blackout: nobody touched anything
+        // in between, or the overlay would have gone back to Active instead.
+        if (stage == Stage.Active) _stageBaseline = null;
+        else if (Current == Stage.Active) _stageBaseline = NativeInput.LastInputTick();
+
         Current = stage;
 
         switch (stage)

@@ -79,6 +79,10 @@ public sealed class App : Application
         // first, or walking in mid-animation would lock you out of your own machine.
         var reachedBlack = false;
 
+        // The last input as it stood when the screen reached black. Only input after it is
+        // somebody coming back, and only somebody coming back may be asked for a PIN.
+        var darkSince = 0u;
+
         _overlay.EmissionBegan += _keyboard.EmissionBegan;
         _overlay.EmissionFrame += _keyboard.Frame;
         _overlay.WeatherFrame += _keyboard.Weather;
@@ -86,6 +90,7 @@ public sealed class App : Application
         _overlay.WentDark += () =>
         {
             reachedBlack = true;
+            darkSince = NativeInput.LastInputTick();
             _keyboard.WentDark();
             _displays.Enter();
         };
@@ -99,8 +104,13 @@ public sealed class App : Application
             _keyboard.LeftDark();
 
             // Not if it is already locked: this same path runs when a lock arriving by any
-            // other route stands the blackout down, and asking again would be noise.
-            if (reachedBlack && _host.Current.LockAfterBlackout && !SessionState.Locked)
+            // other route stands the blackout down, and asking again would be noise. And not
+            // unless somebody touched the machine: a blackout ended by anything else -- once,
+            // a notification chime -- locked the session with nobody there and left the
+            // sign-in screen lit until morning.
+            if (SessionLock.ShouldLock(reachedBlack, _host.Current.LockAfterBlackout,
+                                       SessionState.Locked,
+                                       inputSinceDark: NativeInput.LastInputTick() != darkSince))
                 SessionLock.Request();
             reachedBlack = false;
         };

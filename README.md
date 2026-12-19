@@ -147,8 +147,8 @@ Asking for an Emission from the tray still works while held off; if you ask for 
 Off by default. Tray → *Settings…* → *When it starts* → *Ask for a PIN after the black
 screen*, or `"LockAfterBlackout": true`.
 
-With it on, the session locks once the screen has actually reached black, so coming back needs
-whatever already unlocks the machine — PIN, password or Windows Hello.
+With it on, the session locks as you come back from a screen that had actually reached black,
+so getting back in needs whatever already unlocks the machine — PIN, password or Windows Hello.
 
 **It is Windows' own lock, not a prompt of ours**, and that distinction is the entire feature.
 A PIN box drawn by this app would be theatre: the overlay is click-through and never holds the
@@ -157,7 +157,13 @@ walk straight past it — and it would have to keep a credential of its own to c
 `LockWorkStation` hands over to the secure desktop, which no ordinary process can draw on or
 listen to.
 
-Two details worth knowing:
+Three details worth knowing:
+
+- Only **you coming back** locks it — a key or a mouse movement. A notification sound, a video
+  starting by itself or anything else that would normally hold the screensaver off does not end
+  a blackout that has already begun, so it neither lights the screen nor locks the machine with
+  nobody there. A lock screen lit with nobody in front of it is one this app cannot darken
+  again, and with something keeping the display on it would stay lit all night.
 
 - It fires only once the screen has **reached** black, never while an Emission is still
   playing. Interrupting the animation leaves you where you were, rather than locking you out
